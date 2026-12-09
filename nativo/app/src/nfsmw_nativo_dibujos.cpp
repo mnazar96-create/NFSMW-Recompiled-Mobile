@@ -568,7 +568,7 @@ REXCVAR_DEFINE_BOOL(nfsmw_nativo_prueba_oclusion_siempre, false, "NFSMW",
  * default: shipping without that line would silently lose the improvement. Three cvars were found in
  * that state; one of them was worth 2 ms and had been inactive for six builds.
  */
-REXCVAR_DEFINE_BOOL(nfsmw_nativo_pase_sombras_sin_load, REX_PLATFORM_IOS == 0, "NFSMW",
+REXCVAR_DEFINE_BOOL(nfsmw_nativo_pase_sombras_sin_load, false, "NFSMW",
                     "Renderizador nativo (prueba de FPS): abre el pase del mapa de sombras sin cargar su "
                     "contenido previo (loadOp = DONT_CARE). Medido en la 112: no hay nada que ganar, el "
                     "loadOp de la profundidad no se paga en esta GPU (el pase con 0 triangulos cuesta "
