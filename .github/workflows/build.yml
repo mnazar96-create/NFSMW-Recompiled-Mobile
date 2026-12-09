@@ -13,13 +13,19 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
-      - name: Build Debug APK
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prepare ReXGlue Android SDK
+        run: python3 tools/android/preparar_sdk.py
+      - name: Build Android APK
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleRelease
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: NFSMW-Patched-APK
-          path: android/app/build/outputs/apk/debug/*.apk
+          path: android/app/build/outputs/apk/release/*.apk
