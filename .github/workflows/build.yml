@@ -19,10 +19,18 @@ jobs:
           python-version: '3.11'
       - name: Install CMake 3.31.6
         run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "cmake;3.31.6"
-      - name: Install codegen toolchain (Clang, Ninja, CMake)
+      - name: Install codegen toolchain (Clang 20, LLD 20, Ninja, CMake, GTK3)
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld ninja-build cmake
+          sudo apt-get install -y wget lsb-release software-properties-common gnupg ninja-build cmake libgtk-3-dev pkg-config
+          wget -q https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          sudo ./llvm.sh 20
+          sudo apt-get install -y clang-20 lld-20
+          sudo update-alternatives --install /usr/bin/clang clang /usr/bin/clang-20 100
+          sudo update-alternatives --install /usr/bin/clang++ clang++ /usr/bin/clang++-20 100
+          sudo update-alternatives --install /usr/bin/lld lld /usr/bin/lld-20 100
+          sudo update-alternatives --install /usr/bin/ld.lld ld.lld /usr/bin/ld.lld-20 100
       - name: Prepare ReXGlue Android SDK
         run: python3 tools/android/preparar_sdk.py
       - name: Generate game C++ code from default.xex
