@@ -37,7 +37,7 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease
+          ./gradlew assembleRelease -Pnfsmw.motor=nativo -Pnfsmw.edicion=usa
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
