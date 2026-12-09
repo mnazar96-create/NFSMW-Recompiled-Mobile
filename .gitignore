@@ -107,3 +107,7 @@ logcat_full.txt
 # Un clon de libadrenotools que no usa nadie: el build toma el del SDK
 # preparado (tools/android/preparar_sdk.py, paso 4).
 android/app/src/main/cpp/libadrenotools/
+
+!assets/
+!assets/game_root/
+!assets/game_root/default.xex
