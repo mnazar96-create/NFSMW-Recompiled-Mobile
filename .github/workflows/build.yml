@@ -17,6 +17,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Install CMake 3.31.6
+        run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "cmake;3.31.6"
       - name: Prepare ReXGlue Android SDK
         run: python3 tools/android/preparar_sdk.py
       - name: Build Android APK
