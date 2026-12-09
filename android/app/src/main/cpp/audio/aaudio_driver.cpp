@@ -1,5 +1,6 @@
 #include "aaudio_driver.h"
 
+#include <rex/cvar.h>
 #include <rex/logging.h>
 #include <rex/system/xmemory.h>
 
@@ -19,12 +20,12 @@
 
 #include <rex/audio/downmix.h>
 #include <rex/audio/output_limiter.h>
-#include <rex/cvar.h>
 
 REXCVAR_DECLARE(int32_t, audio_ganancia_pct);
 #endif
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 #define TAG "NFS-AAudio"
@@ -32,16 +33,30 @@ REXCVAR_DECLARE(int32_t, audio_ganancia_pct);
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
 
+REXCVAR_DEFINE_INT32(audio_downmix_center_pct, 71, "Audio",
+                     "Ganancia del canal central en downmix 5.1->estereo (%, 71 ~ 1/sqrt(2))");
+REXCVAR_DEFINE_INT32(audio_downmix_surround_pct, 71, "Audio",
+                     "Ganancia surround BL/BR en downmix 5.1->estereo (%, 71 ~ 1/sqrt(2))");
+REXCVAR_DEFINE_INT32(audio_downmix_lfe_pct, 50, "Audio",
+                     "Ganancia LFE en downmix 5.1->estereo (%, 50 = 0.50 pilihan sendiri)");
+REXCVAR_DEFINE_BOOL(audio_debug_canales, false, "Audio",
+                    "Registrar RMS por canal (FL/FR/C/LFE/BL/BR) cada ~1 s en logcat");
+
 namespace rex::audio::android {
 
 namespace {
 
 constexpr int32_t kSampleRate = 48000;
 
-// Pesos del plegado de 5.1 a estereo (seimbang agar suara mesin FL/FR/C tidak tenggelam).
-constexpr float kCenterGain = 0.85f;
-constexpr float kSurroundGain = 0.35f;
-constexpr float kLfeGain = 0.25f;
+// Pesos downmix 5.1 -> estereo (C=71% ~1/sqrt(2), Sur=71% ~1/sqrt(2), LFE=50% pilihan sendiri).
+inline float DownmixGainFromPct(int32_t pct) {
+  return std::clamp(float(pct), 0.0f, 200.0f) * 0.01f;
+}
+
+// Acumulador de RMS en hilo productor (SubmitFrame); ~187 bloques = ~0.997 s a 48 kHz.
+constexpr size_t kBloquesRms = 187;
+double g_rms_sum_sq[6] = {};
+size_t g_rms_bloques = 0;
 
 inline float LoadBEFloat(uint32_t raw_be) {
   const uint32_t le = __builtin_bswap32(raw_be);
@@ -224,6 +239,42 @@ void AndroidAAudioDriver::SubmitFrame(uint32_t samples_ptr) {
   // Se pliega directamente en el anillo. Un bloque son 512 floats y la
   // capacidad es multiplo de 512, asi que un bloque nunca cruza el final: basta
   // una sola posicion base, sin partir la copia en dos.
+  const float center_gain = DownmixGainFromPct(REXCVAR_GET(audio_downmix_center_pct));
+  const float surround_gain = DownmixGainFromPct(REXCVAR_GET(audio_downmix_surround_pct));
+  const float lfe_gain = DownmixGainFromPct(REXCVAR_GET(audio_downmix_lfe_pct));
+  const bool debug_rms = REXCVAR_GET(audio_debug_canales);
+
+  if (debug_rms) {
+    for (size_t i = 0; i < kMuestrasPorCanal; ++i) {
+      const double s0 = double(LoadBEFloat(ch_fl[i]));
+      const double s1 = double(LoadBEFloat(ch_fr[i]));
+      const double s2 = double(LoadBEFloat(ch_c[i]));
+      const double s3 = double(LoadBEFloat(ch_lfe[i]));
+      const double s4 = double(LoadBEFloat(ch_bl[i]));
+      const double s5 = double(LoadBEFloat(ch_br[i]));
+      g_rms_sum_sq[0] += s0 * s0;
+      g_rms_sum_sq[1] += s1 * s1;
+      g_rms_sum_sq[2] += s2 * s2;
+      g_rms_sum_sq[3] += s3 * s3;
+      g_rms_sum_sq[4] += s4 * s4;
+      g_rms_sum_sq[5] += s5 * s5;
+    }
+    if (++g_rms_bloques >= kBloquesRms) {
+      const double n = double(g_rms_bloques * kMuestrasPorCanal);
+      LOGI("RMS 5.1 (N=%zu): FL=%.4f FR=%.4f C=%.4f LFE=%.4f BL=%.4f BR=%.4f | gains C=%.2f Sur=%.2f LFE=%.2f",
+           g_rms_bloques * kMuestrasPorCanal,
+           std::sqrt(g_rms_sum_sq[0] / n), std::sqrt(g_rms_sum_sq[1] / n),
+           std::sqrt(g_rms_sum_sq[2] / n), std::sqrt(g_rms_sum_sq[3] / n),
+           std::sqrt(g_rms_sum_sq[4] / n), std::sqrt(g_rms_sum_sq[5] / n),
+           center_gain, surround_gain, lfe_gain);
+      std::memset(g_rms_sum_sq, 0, sizeof(g_rms_sum_sq));
+      g_rms_bloques = 0;
+    }
+  } else if (g_rms_bloques != 0) {
+    std::memset(g_rms_sum_sq, 0, sizeof(g_rms_sum_sq));
+    g_rms_bloques = 0;
+  }
+
   float* dst = anillo_.get() + (w & kMascara);
 #if NFSMW_MOTOR_NATIVO
   if (IsGameOutputSuppressed()) {
@@ -234,11 +285,11 @@ void AndroidAAudioDriver::SubmitFrame(uint32_t samples_ptr) {
     // Sin recortar: el limitador necesita ver los picos de verdad.
     const float ganancia = GetOutputGain();
     for (size_t i = 0; i < kMuestrasPorCanal; ++i) {
-      const float c = LoadBEFloat(ch_c[i]) * kCenterGain;
-      const float lfe = LoadBEFloat(ch_lfe[i]) * kLfeGain;
+      const float c = LoadBEFloat(ch_c[i]) * center_gain;
+      const float lfe = LoadBEFloat(ch_lfe[i]) * lfe_gain;
       const float mid = c + lfe;
-      const float left = LoadBEFloat(ch_fl[i]) + mid + LoadBEFloat(ch_bl[i]) * kSurroundGain;
-      const float right = LoadBEFloat(ch_fr[i]) + mid + LoadBEFloat(ch_br[i]) * kSurroundGain;
+      const float left = LoadBEFloat(ch_fl[i]) + mid + LoadBEFloat(ch_bl[i]) * surround_gain;
+      const float right = LoadBEFloat(ch_fr[i]) + mid + LoadBEFloat(ch_br[i]) * surround_gain;
       dst[i * 2 + 0] = left * ganancia;
       dst[i * 2 + 1] = right * ganancia;
     }
@@ -246,11 +297,11 @@ void AndroidAAudioDriver::SubmitFrame(uint32_t samples_ptr) {
   }
 #else
   for (size_t i = 0; i < kMuestrasPorCanal; ++i) {
-    const float c = LoadBEFloat(ch_c[i]) * kCenterGain;
-    const float lfe = LoadBEFloat(ch_lfe[i]) * kLfeGain;
+    const float c = LoadBEFloat(ch_c[i]) * center_gain;
+    const float lfe = LoadBEFloat(ch_lfe[i]) * lfe_gain;
     const float mid = c + lfe;
-    const float left = LoadBEFloat(ch_fl[i]) + mid + LoadBEFloat(ch_bl[i]) * kSurroundGain;
-    const float right = LoadBEFloat(ch_fr[i]) + mid + LoadBEFloat(ch_br[i]) * kSurroundGain;
+    const float left = LoadBEFloat(ch_fl[i]) + mid + LoadBEFloat(ch_bl[i]) * surround_gain;
+    const float right = LoadBEFloat(ch_fr[i]) + mid + LoadBEFloat(ch_br[i]) * surround_gain;
     dst[i * 2 + 0] = std::clamp(left, -1.0f, 1.0f);
     dst[i * 2 + 1] = std::clamp(right, -1.0f, 1.0f);
   }

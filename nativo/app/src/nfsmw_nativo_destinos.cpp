@@ -73,6 +73,10 @@ REXCVAR_DEFINE_STRING(nfsmw_consultas_oclusion, "auto", "NFSMW",
                      "Consultas Vulkan: auto evita oclusiones en Mali Android; off las evita en todas las GPU; on las permite")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+REXCVAR_DEFINE_BOOL(nfsmw_oclusion_gpu_mali_override, false, "NFSMW",
+                    "Override experimental para habilitar consultas de oclusion en GPU ARM Mali (0x13B5) en modo auto")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
 REXCVAR_DEFINE_BOOL(nfsmw_nativo_sincronizacion_gpu, true, "NFSMW",
                     "Sincroniza subidas, reflejos y lecturas de imagenes entre pases Vulkan")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
@@ -1077,13 +1081,15 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
                   consultas_ != VK_NULL_HANDLE ? "medido con marcas de tiempo"
                                                : "no disponible (la cola no tiene marcas)");
       // The game's occlusion queries (the sun flare), counted on the GPU.
+      const bool mali_override = REXCVAR_GET(nfsmw_oclusion_gpu_mali_override);
       oclusion_gpu_ = nfsmw::compatibilidad::OclusionGpu(
-          REXCVAR_GET(nfsmw_consultas_oclusion), REX_PLATFORM_ANDROID, fisico.vendorID);
+          REXCVAR_GET(nfsmw_consultas_oclusion), REX_PLATFORM_ANDROID, fisico.vendorID,
+          mali_override, fisico.deviceName);
       // Avoid the entire lifecycle including pool creation/reset. Callers
       // fall back without changing or persisting the user's other settings.
-      REXLOG_INFO("[compatibilidad] consultas de oclusion: {} (opcion {}, GPU {})",
+      REXLOG_INFO("[compatibilidad] consultas de oclusion: {} (opcion {}, mali_override {}, GPU {}, driver {})",
                   oclusion_gpu_ ? "activadas" : "desactivadas; reflejos por lecturas, sin destello solar",
-                  REXCVAR_GET(nfsmw_consultas_oclusion), fisico.deviceName);
+                  REXCVAR_GET(nfsmw_consultas_oclusion), mali_override, fisico.deviceName, fisico.driverVersion);
       VkQueryPoolCreateInfo info_oclusiones{};
       info_oclusiones.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
       info_oclusiones.queryType = VK_QUERY_TYPE_OCCLUSION;

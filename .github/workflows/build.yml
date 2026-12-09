@@ -19,8 +19,14 @@ jobs:
           python-version: '3.11'
       - name: Install CMake 3.31.6
         run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "cmake;3.31.6"
+      - name: Install codegen toolchain (Clang, Ninja, CMake)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld ninja-build cmake
       - name: Prepare ReXGlue Android SDK
         run: python3 tools/android/preparar_sdk.py
+      - name: Generate game C++ code from default.xex
+        run: python3 tools/android/generar_codigo.py
       - name: Build Android APK
         run: |
           cd android
