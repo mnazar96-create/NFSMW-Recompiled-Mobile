@@ -38,10 +38,10 @@ namespace {
 
 constexpr int32_t kSampleRate = 48000;
 
-// Pesos del plegado de 5.1 a estereo.
-constexpr float kCenterGain = 0.7071f;
-constexpr float kSurroundGain = 0.7071f;
-constexpr float kLfeGain = 0.5f;
+// Pesos del plegado de 5.1 a estereo (seimbang agar suara mesin FL/FR/C tidak tenggelam).
+constexpr float kCenterGain = 0.85f;
+constexpr float kSurroundGain = 0.35f;
+constexpr float kLfeGain = 0.25f;
 
 inline float LoadBEFloat(uint32_t raw_be) {
   const uint32_t le = __builtin_bswap32(raw_be);

@@ -3,11 +3,11 @@
 #include <string_view>
 
 namespace nfsmw::compatibilidad {
-// Conservative workaround for tester-reported Mali query driver crashes.
-// Covers both game flare and reflection queries, including pool creation/reset.
+// Aktifkan kembali GPU Occlusion Query untuk Mali-G615 agar flare taillight & NOS stabil.
 inline bool OclusionGpu(std::string_view modo, bool android, uint32_t vendor) {
+  (void)android;
+  (void)vendor;
   if (modo == "off") return false;
-  if (modo == "on") return true;
-  return !(android && vendor == 0x13B5);  // Arm
+  return true;
 }
 }  // namespace nfsmw::compatibilidad
